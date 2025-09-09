@@ -1,0 +1,328 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css" />
+
+
+<div class="flex container mx-auto py-20 h-screen relative overflow-hidden">
+  <!-- Sidebar with forms -->
+  <div class="w-96 bg-white p-6 shadow-lg flex flex-col gap-6 overflow-y-auto">
+    <!-- Search Container -->
+    <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+      <h2 class="text-xl font-bold text-red-600 mb-4">Find Blood Donors</h2>
+      
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Search Location</label>
+          <div class="flex gap-2 flex-col">
+            <input type="text" id="search-box" placeholder="Hospital, City..." 
+                   class="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-red-500">
+            <button id="find-location-btn" class="bg-red-500 text-white px-4 py-2 rounded-md hover:bg-red-700 transition">
+              Search
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Set Radius (km)</label>
+          <input type="number" class="radius-field w-full px-3 py-2 border border-gray-300 rounded-md" 
+                 name="radius" step="0.1" min="1" required placeholder="e.g. 5">
+        </div>
+
+        
+      </div>
+    </div>
+
+    <!-- Request Form -->
+    <form class="request-form bg-gray-50 p-4 rounded-lg border border-gray-200" method="post">
+      {% csrf_token %}
+      <h2 class="text-xl font-bold text-red-600 mb-4">Blood Request Form</h2>
+      
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Blood Group Needed</label>
+          <select name="blood_group" required class="w-full px-3 py-2 border border-gray-300 rounded-md">
+            <option value="" disabled selected>Select Blood Group</option>
+            <option value="A+">A+</option>
+            <option value="A-">A-</option>
+            <option value="B+">B+</option>
+            <option value="B-">B-</option>
+            <option value="O+">O+</option>
+            <option value="O-">O-</option>
+            <option value="AB+">AB+</option>
+            <option value="AB-">AB-</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Your Name</label>
+          <input type="text" name="name" required placeholder="Full name" 
+                 class="w-full px-3 py-2 border border-gray-300 rounded-md">
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Detailed Address</label>
+          <input type="text" name="address" required placeholder="Complete address" 
+                 class="w-full px-3 py-2 border border-gray-300 rounded-md">
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Contact Number</label>
+          <input type="text" name="contact" required placeholder="Phone number" 
+                 class="w-full px-3 py-2 border border-gray-300 rounded-md">
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Donation Date</label>
+            <input type="date" name="donation_date" required 
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Donation Time</label>
+            <input type="time" name="donation_time" required 
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Additional Notes</label>
+          <textarea id="donation_note" name="donation_note" required placeholder="Any special requirements" 
+                    class="w-full px-3 py-2 border border-gray-300 rounded-md h-24"></textarea>
+        </div>
+
+        <input type="hidden" name="patient_latitude" id="patient_latitude">
+        <input type="hidden" name="patient_longitude" id="patient_longitude">
+        <input type="hidden" name="the_radius" id="selected-radius">
+
+        <button type="submit" class="w-full bg-red-600 text-white py-2 px-4 rounded-md hover:bg-red-700 transition">
+          Send Blood Request
+        </button>
+      </div>
+    </form>
+
+    <!-- Donors List -->
+ <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+      <h3 class="font-semibold  mb-2 text-blue-400">Donors in Area (<span id="donor-count">0</span>)</h3>
+      <div class="space-y-2 max-h-60 overflow-y-auto">
+        {% for donor in donors %}
+          <div class="flex   w-full  rounded  text-sm">
+            <div class="font-medium  ">{{ donor.user.username }}</div>
+            <div class="text-red-600">{{ donor.blood_group }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div> 
+
+
+
+  <!-- Map and search results -->
+
+<div class="flex gap-6 flex-col w-full ml-16">
+
+    <div class="py-6">
+          <label class="block  text-red-500 text-2xl font-bold mb-1">Filter by Blood Group</label>
+          <select id="filter-blood-group" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+            <option class="text-2xl font-bold text-red-600" value="">All Blood Groups</option>
+            <option value="A+">A+</option>
+            <option value="A-">A-</option>
+            <option value="B+">B+</option>
+            <option value="B-">B-</option>
+            <option value="O+">O+</option>
+            <option value="O-">O-</option>
+            <option value="AB+">AB+</option>
+            <option value="AB-">AB-</option>
+          </select>
+        </div>
+
+
+
+  <div class="flex-1 relative">
+  <!-- Map Container -->
+  <div id="map" class="h-full w-full"></div>
+  
+  
+  <div id="search-results" class="absolute top-20 left-4 w-96 max-h-60 bg-white shadow-lg rounded-md overflow-hidden hidden z-50">
+    <!-- Result in js -->
+  </div>
+  
+  <!-- Improved Coordinates Display -->
+  <div class="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-2 rounded-lg shadow-md text-sm font-mono border border-gray-200 z-50">
+    <div class="flex gap-4">
+      <div class="min-w-[140px] text-gray-700">
+        <span class="text-gray-500">Lat:</span> 
+        <span id="lat-display" class="font-medium text-gray-800">0.000000</span>
+      </div>
+      <div class="min-w-[140px] text-gray-700">
+        <span class="text-gray-500">Lng:</span> 
+        <span id="lng-display" class="font-medium text-gray-800">0.000000</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+
+<script>
+    const map = L.map("map").setView([23.8103, 90.4125], 14);
+    L.tileLayer('https://{s}.google.com/vt?lyrs=s,h&x={x}&y={y}&z={z}', {
+        maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
+    }).addTo(map);
+
+    let patientMarker = null, searchCircle = null;
+
+    const redIcon = L.icon({
+        iconUrl: 'https://static.vecteezy.com/system/resources/previews/018/888/895/non_2x/red-map-icon-png.png',
+        iconSize: [40, 40],
+        iconAnchor: [16, 32],
+        popupAnchor: [0, -32]
+    });
+
+    function setPatientLocation(lat, lng) {
+        const radius = parseFloat(document.querySelector("input[name='radius']").value || 1) * 1000;
+        map.setView([lat, lng], 14);
+
+        if (patientMarker) {
+            patientMarker.setLatLng([lat, lng]);
+        } else {
+            patientMarker = L.marker([lat, lng], { draggable: true }).addTo(map)
+                .bindPopup("Patient Location").openPopup();
+
+            patientMarker.on('dragend', function () {
+                const pos = patientMarker.getLatLng();
+                document.getElementById("patient_latitude").value = pos.lat;
+                document.getElementById("patient_longitude").value = pos.lng;
+                if (searchCircle) searchCircle.setLatLng(pos);
+                renderDonors(document.getElementById("filter-blood-group").value);
+                submitFormIfReady();
+            });
+        }
+
+        if (searchCircle) {
+            searchCircle.setLatLng([lat, lng]).setRadius(radius);
+        } else {
+            searchCircle = L.circle([lat, lng], { color: "blue", fillOpacity: 0.1, radius }).addTo(map);
+        }
+
+        document.getElementById("patient_latitude").value = lat;
+        document.getElementById("patient_longitude").value = lng;
+
+        renderDonors(document.getElementById("filter-blood-group").value);
+    }
+
+    navigator.geolocation.getCurrentPosition(pos => {
+        setPatientLocation(pos.coords.latitude, pos.coords.longitude);
+    }, () => console.warn("Geolocation not available."));
+
+    function performSearch(query) {
+        if (!query.trim()) return;
+        fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}`)
+        .then(response => response.json())
+        .then(data => {
+            const resultsDiv = document.getElementById("search-results");
+            resultsDiv.innerHTML = "";
+            resultsDiv.style.display = data.length ? "block" : "none";
+
+            data.forEach(place => {
+                const div = document.createElement("div");
+                div.className = "p-3 hover:bg-gray-100 cursor-pointer border-b border-gray-200 last:border-b-0";
+                div.textContent = place.display_name;
+                div.onclick = () => {
+                    setPatientLocation(parseFloat(place.lat), parseFloat(place.lon));
+                    document.getElementById("search-box").value = place.display_name;
+                    resultsDiv.style.display = "none";
+                };
+                resultsDiv.appendChild(div);
+            });
+        });
+    }
+
+    document.getElementById("find-location-btn").addEventListener("click", function () {
+        performSearch(document.getElementById("search-box").value);
+    });
+
+    document.querySelector(".request-form").addEventListener("submit", function () {
+        document.getElementById("selected-radius").value = document.querySelector(".radius-field").value;
+    });
+
+    document.querySelector("input[name='radius']").addEventListener("input", function () {
+        const radius = parseFloat(this.value || 1) * 1000;
+        if (searchCircle) searchCircle.setRadius(radius);
+        renderDonors(document.getElementById("filter-blood-group").value);
+    });
+
+    function isWithinRadius(donorLat, donorLng, patientLat, patientLng, radiusMeters) {
+        const R = 6371e3;
+        const toRad = deg => deg * Math.PI / 180;
+        const φ1 = toRad(patientLat), φ2 = toRad(donorLat);
+        const Δφ = toRad(donorLat - patientLat);
+        const Δλ = toRad(donorLng - patientLng);
+        const a = Math.sin(Δφ/2)**2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2)**2;
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c <= radiusMeters;
+    }
+
+    const donorMarkers = [];
+
+    function renderDonors(filterGroup = "") {
+        donorMarkers.forEach(m => map.removeLayer(m));
+        donorMarkers.length = 0;
+
+        const patientLat = parseFloat(document.getElementById("patient_latitude").value);
+        const patientLng = parseFloat(document.getElementById("patient_longitude").value);
+        const radius = parseFloat(document.querySelector("input[name='radius']").value || 1) * 1000;
+
+        const donors = [
+            {% for donor in donors %}
+                {
+                    lat: {{ donor.latitude }},
+                    lng: {{ donor.longitude }},
+                    username: "{{ donor.user.username }}",
+                    bloodGroup: "{{ donor.blood_group }}"
+                },
+            {% endfor %}
+        ];
+
+        let count = 0;
+        donors.forEach(d => {
+            const inRadius = isWithinRadius(d.lat, d.lng, patientLat, patientLng, radius);
+            if (inRadius && (!filterGroup || d.bloodGroup === filterGroup)) {
+                const marker = L.marker([d.lat, d.lng], { icon: redIcon }).addTo(map)
+                    .bindPopup(`${d.username} (${d.bloodGroup})`);
+                donorMarkers.push(marker);
+                count++;
+            }
+        });
+        document.getElementById('donor-count').textContent = count;
+    }
+
+    document.getElementById("filter-blood-group").addEventListener("change", function () {
+        renderDonors(this.value);
+    });
+
+    function submitFormIfReady() {
+        const radius = document.querySelector("input[name='radius']").value;
+        const lat = document.getElementById("patient_latitude").value;
+        const lng = document.getElementById("patient_longitude").value;
+        if (radius && lat && lng) {
+            if (donorMarkers.length === 0) {
+                alert("No donors found in this radius. Please expand radius or change location.");
+                return;
+            }
+            document.querySelector(".request-form").submit();
+        }
+    }
+
+    map.on('mousemove', e => {
+        document.getElementById('lat-display').textContent = e.latlng.lat.toFixed(6);
+        document.getElementById('lng-display').textContent = e.latlng.lng.toFixed(6);
+    });
+</script>
+{% endblock %}
